@@ -11,6 +11,10 @@ const INFERENCE_PROFILE_ONLY_MODEL_IDS = new Set(["anthropic.claude-opus-5"]);
 // although models.dev lists effort values for both.
 const FLAT_REASONING_EFFORT_FAMILIES = ["moonshotai.kimi-k3", "zai.glm-5.3"];
 
+// Families whose Converse API reads effort from a nested `reasoning.effort` object.
+// Ergo ignores the flat `reasoning_effort` field above; `none` and `minimal` are rejected.
+const NESTED_REASONING_EFFORT_FAMILIES = ["amazon.ergo"];
+
 // Kimi K3 and K3.1 fail on Converse with InternalServerException when reasoning from earlier
 // turns is sent back; their AWS model cards say to drop it.
 const NO_REASONING_REPLAY_FAMILIES = ["moonshotai.kimi-k3"];
@@ -35,7 +39,10 @@ export default defineProvider({
 				!source.id.startsWith("mistral.mistral-7b-instruct-v0"),
 			// Includes models.dev pricing tiers, e.g. the long-context tier for OpenAI models (#10326).
 			map: (model, source) => {
-				const thinkingLevelMap = FLAT_REASONING_EFFORT_FAMILIES.some((family) => source.id.includes(family))
+				const hasReasoningEffort =
+					FLAT_REASONING_EFFORT_FAMILIES.some((family) => source.id.includes(family)) ||
+					NESTED_REASONING_EFFORT_FAMILIES.some((family) => source.id.includes(family));
+				const thinkingLevelMap = hasReasoningEffort
 					? getEffortThinkingLevelMap(source.reasoningOptions ?? [])
 					: undefined;
 				const compat = {
