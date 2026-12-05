@@ -1333,8 +1333,10 @@ function buildAdditionalModelRequestFields(
 	const candidates = getModelMatchCandidates(model.id, model.name);
 
 	const isOpenAiGpt = candidates.some((s) => s.includes("gpt-"));
+	// Ergo ignores flat reasoning_effort and reads only nested reasoning.effort (#12855).
+	const usesNestedEffort = isOpenAiGpt || candidates.some((s) => s.includes("ergo"));
 
-	if (!isAnthropicClaudeModel(model) && !isOpenAiGpt) {
+	if (!isAnthropicClaudeModel(model) && !usesNestedEffort) {
 		// Other families (Kimi K3, GLM 5.3) take a flat reasoning_effort. Converse forwards it without
 		// validating it, so send only values the model's thinkingLevelMap lists. Off is sent too:
 		// without a value, models such as Kimi K3.1 reason at max.

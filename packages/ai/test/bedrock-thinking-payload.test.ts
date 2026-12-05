@@ -260,22 +260,22 @@ describe("Bedrock OpenAI reasoning payload", () => {
 	});
 });
 
-describe("Bedrock flat reasoning_effort payload", () => {
-	async function captureOffPayload(model: Model<"bedrock-converse-stream">): Promise<BedrockThinkingPayload> {
-		let captured: BedrockThinkingPayload | undefined;
-		const s = streamBedrock(model, normalizeContext(makeContext()), {
-			onPayload: (payload) => {
-				captured = payload as BedrockThinkingPayload;
-				throw new PayloadCaptured();
-			},
-		});
-		for await (const event of s) {
-			if (event.type === "error") break;
-		}
-		if (!captured) throw new Error("Expected Bedrock payload to be captured before request abort");
-		return captured;
+async function captureOffPayload(model: Model<"bedrock-converse-stream">): Promise<BedrockThinkingPayload> {
+	let captured: BedrockThinkingPayload | undefined;
+	const s = streamBedrock(model, normalizeContext(makeContext()), {
+		onPayload: (payload) => {
+			captured = payload as BedrockThinkingPayload;
+			throw new PayloadCaptured();
+		},
+	});
+	for await (const event of s) {
+		if (event.type === "error") break;
 	}
+	if (!captured) throw new Error("Expected Bedrock payload to be captured before request abort");
+	return captured;
+}
 
+describe("Bedrock flat reasoning_effort payload", () => {
 	// Regression for #12462: levels came from the generic default and no effort was sent.
 	it.each([
 		["global.moonshotai.kimi-k3.1", ["off", "low", "medium", "high", "xhigh", "max"]],
@@ -318,6 +318,42 @@ describe("Bedrock flat reasoning_effort payload", () => {
 		const payload = await capturePayload(model, { reasoning: "medium" });
 
 		expect(payload.additionalModelRequestFields).toBeUndefined();
+	});
+});
+
+describe("Bedrock nested reasoning.effort payload", () => {
+	const ergoIds = ["global.amazon.ergo-1.0", "us.amazon.ergo-1.0"] as const;
+	const ergoEfforts = ["low", "medium", "high", "xhigh", "max"] as const;
+
+	// Regression for #12855: Ergo was capped at high and sent no effort field.
+	it.each(ergoIds)("offers the models.dev effort levels for %s", (id) => {
+		expect(getSupportedThinkingLevels(getModel("amazon-bedrock", id))).toEqual(ergoEfforts);
+	});
+
+	it.each(ergoEfforts)("sends reasoning=%s as nested reasoning.effort", async (reasoning) => {
+		for (const id of ergoIds) {
+			const payload = await capturePayload(getModel("amazon-bedrock", id), { reasoning });
+
+			expect(payload.additionalModelRequestFields, id).toEqual({ reasoning: { effort: reasoning } });
+		}
+	});
+
+	it("sends no reasoning fields when Ergo reasoning is off", async () => {
+		const payload = await captureOffPayload(getModel("amazon-bedrock", "global.amazon.ergo-1.0"));
+
+		expect(payload.additionalModelRequestFields).toBeUndefined();
+	});
+
+	it("sends reasoning.effort when only model.name identifies an Ergo model", async () => {
+		const model: Model<"bedrock-converse-stream"> = {
+			...getModel("amazon-bedrock", "global.amazon.ergo-1.0"),
+			id: "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/my-profile",
+			name: "Ergo 1.0 (Global)",
+		};
+
+		const payload = await capturePayload(model, { reasoning: "max" });
+
+		expect(payload.additionalModelRequestFields).toEqual({ reasoning: { effort: "max" } });
 	});
 });
 
